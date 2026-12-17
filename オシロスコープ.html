@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Webオシロスコープ（正弦波専用・マイク・音階対応）</title>
+  <style>
+    body {
+      background-color: #0f172a;
+      color: #f8fafc;
+      font-family: "Helvetica Neue", Arial, "Hiragino Kaku Gothic ProN", "Hiragino Sans", Meiryo, sans-serif;
+      margin: 0;
+      padding: 16px;
+    }
+    .wrap {
+      max-width: 1140px;
+      margin: 0 auto;
+    }
+    h1 {
+      font-size: 20px;
+      margin: 0 0 12px 0;
+      color: #38bdf8;
+    }
+    .layout {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      align-items: flex-start;
+    }
+    .screen-panel {
+      flex: 1 1 680px;
+      background: #090d16;
+      border: 2px solid #334155;
+      border-radius: 10px;
+      padding: 10px;
+    }
+    svg {
+      display: block;
+      width: 100%;
+      height: auto;
+      background: #041312;
+      border-radius: 6px;
+    }
+    .status-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px;
+      margin-top: 8px;
+      padding: 8px 12px;
+      background: #111827;
+      border-radius: 6px;
+      font-family: monospace;
+      font-size: 13px;
+      color: #a7f3d0;
+    }
+    .control-panel {
+      flex: 1 1 340px;
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 16px;
+    }
+    .block {
+      margin-bottom: 14px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid #334155;
+    }
+    .block:last-child {
+      border-bottom: none;
+      margin-bottom: 0;
+      padding-bottom: 0;
+    }
+    .block-title {
+      font-size: 14px;
+      font-weight: bold;
+      margin-bottom: 8px;
+      color: #e2e8f0;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .val-badge {
+      color: #38bdf8;
+      font-family: monospace;
+    }
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+    button {
+      background: #334155;
+      color: #f8fafc;
+      border: 1px solid #475569;
+      border-radius: 5px;
+      padding: 6px 10px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button:hover {
+      background: #475569;
+    }
+    button.active {
+      background: #10b981;
+      color: #022c22;
+      border-color: #10b981;
+      font-weight: bold;
+    }
+    button.mic-on {
+      background: #ef4444;
+      color: #ffffff;
+      border-color: #ef4444;
+      font-weight: bold;
+    }
+    button.sound-on {
+      background: #38bdf8;
+      color: #0f172a;
+      border-color: #38bdf8;
+      font-weight: bold;
+    }
+    button.hold-active {
+      background: #f59e0b;
+      color: #1e1b4b;
+      border-color: #f59e0b;
+      font-weight: bold;
+    }
+    .piano-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .piano-btn {
+      padding: 8px 4px;
+      font-weight: bold;
+      text-align: center;
+    }
+    input[type="range"] {
+      width: 100%;
+      cursor: pointer;
+    }
+    .note-msg {
+      font-size: 11px;
+      color: #94a3b8;
+      margin-top: 6px;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>📟 Webオシロスコープ（正弦波専用）</h1>
+
+    <div class="layout">
+      <!-- 画面表示エリア -->
+      <div class="screen-panel">
+        <svg id="scopeSvg" width="760" height="580" viewBox="0 0 760 580">
+          <g id="gridLayer"></g>
+          <polyline id="waveLine" fill="none" stroke="#4ade80" stroke-width="2.8" />
+        </svg>
+
+        <div class="status-bar" id="statusBar">
+          <span>MODE: 正弦波発生器</span>
+          <span>V: 1.0 V/DIV</span>
+          <span>T: 2.0 ms/DIV</span>
+          <span>440 Hz</span>
+          <span>RUN</span>
+        </div>
+      </div>
+
+      <!-- 操作パネル -->
+      <div class="control-panel">
+        <!-- 1. 入力ソース切替（正弦波発生器 / マイク） -->
+        <div class="block">
+          <div class="block-title">
+            <span>🎙️ 入力の切り替え</span>
+          </div>
+          <div class="btn-row">
+            <button type="button" id="modeGenBtn" class="active" onclick="switchMode('generator')">正弦波（音階・周波数）</button>
+            <button type="button" id="modeMicBtn" onclick="switchMode('mic')">🎤 マイク音声を拾う</button>
+          </div>
+          <div id="micStatusText" class="note-msg">
+            ※「マイク音声を拾う」を押すと、声や音叉などの音をリアルタイムで表示します。
+          </div>
+        </div>
+
+        <!-- 2. 音階（ドレミファソラシド）＆ 周波数・振幅 -->
+        <div class="block" id="genControlBlock">
+          <div class="block-title">
+            <span>🎹 音階（正弦波）</span>
+            <button type="button" id="soundToggleBtn" onclick="toggleSound()">🔇 音を鳴らす: OFF</button>
+          </div>
+          <div class="piano-grid">
+            <button type="button" class="piano-btn" onclick="playNote(261.63, 'ド (C4)')">ド<br /><small>262Hz</small></button>
+            <button type="button" class="piano-btn" onclick="playNote(293.66, 'レ (D4)')">レ<br /><small>294Hz</small></button>
+            <button type="button" class="piano-btn" onclick="playNote(329.63, 'ミ (E4)')">ミ<br /><small>330Hz</small></button>
+            <button type="button" class="piano-btn" onclick="playNote(349.23, 'ファ (F4)')">ファ<br /><small>349Hz</small></button>
+            <button type="button" class="piano-btn" onclick="playNote(392.00, 'ソ (G4)')">ソ<br /><small>392Hz</small></button>
+            <button type="button" class="piano-btn" onclick="playNote(440.00, 'ラ (A4)')">ラ<br /><small>440Hz</small></button>
+            <button type="button" class="piano-btn" onclick="playNote(493.88, 'シ (B4)')">シ<br /><small>494Hz</small></button>
+            <button type="button" class="piano-btn" onclick="playNote(523.25, '高いド (C5)')">高いド<br /><small>523Hz</small></button>
+          </div>
+
+          <div class="block-title" style="margin-top:12px;">
+            <span>🎵 周波数（音の高さ）</span>
+            <span class="val-badge" id="freqVal">440 Hz</span>
+          </div>
+          <input id="freqRange" type="range" min="100" max="1500" step="1" value="440" oninput="onGenSlider()" onchange="onGenSlider()" />
+
+          <div class="block-title" style="margin-top:10px;">
+            <span>📶 振幅（音の大きさ）</span>
+            <span class="val-badge" id="ampVal">2.0 V</span>
+          </div>
+          <input id="ampRange" type="range" min="0.2" max="4.0" step="0.1" value="2.0" oninput="onGenSlider()" onchange="onGenSlider()" />
+        </div>
+
+        <!-- 3. 縦軸・横軸スケール -->
+        <div class="block">
+          <div class="block-title">
+            <span>↕️ 縦軸 (Volts / DIV)</span>
+            <span class="val-badge" id="vDivVal">1.0 V/DIV</span>
+          </div>
+          <div class="btn-row">
+            <button type="button" id="vd-0.2" onclick="setVDiv(0.2)">0.2V</button>
+            <button type="button" id="vd-0.5" onclick="setVDiv(0.5)">0.5V</button>
+            <button type="button" id="vd-1.0" class="active" onclick="setVDiv(1.0)">1.0V</button>
+            <button type="button" id="vd-2.0" onclick="setVDiv(2.0)">2.0V</button>
+          </div>
+
+          <div class="block-title" style="margin-top:12px;">
+            <span>↔️ 横軸 (Time / DIV)</span>
+            <span class="val-badge" id="tDivVal">2.0 ms/DIV</span>
+          </div>
+          <div class="btn-row">
+            <button type="button" id="td-0.5" onclick="setTDiv(0.5)">0.5ms</button>
+            <button type="button" id="td-1.0" onclick="setTDiv(1.0)">1.0ms</button>
+            <button type="button" id="td-2.0" class="active" onclick="setTDiv(2.0)">2.0ms</button>
+            <button type="button" id="td-5.0" onclick="setTDiv(5.0)">5.0ms</button>
+          </div>
+        </div>
+
+        <!-- 4. HOLD -->
+        <div class="block">
+          <div class="btn-row">
+            <button type="button" id="holdBtn" onclick="toggleHold()">⏸ 波形を止めて観察 (HOLD)</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    var X_START = 30;
+    var X_END = 730;
+    var Y_TOP = 10;
+    var Y_BOTTOM = 570;
+    var DIV_PX = 70;
+    var Y_CENTER = (Y_TOP + Y_BOTTOM) / 2;
+
+    var state = {
+      mode: "generator",
+      freq: 440,
+      amp: 2.0,
+      vDiv: 1.0,
+      tDiv: 2.0,
+      soundOn: false,
+      hold: false,
+      noteName: "ラ (A4)",
+      phase: 0
+    };
+
+    var audioCtx = null;
+    var oscNode = null;
+    var gainNode = null;
+    var micStream = null;
+    var analyserNode = null;
+    var micBuffer = null;
+
+    function initGrid() {
+      var layer = document.getElementById("gridLayer");
+      if (!layer) return;
+      var html = '<rect x="' + X_START + '" y="' + Y_TOP + '" width="700" height="560" fill="none" stroke="#1f514b" stroke-width="2" />';
+      for (var c = 1; c < 10; c++) {
+        var x = X_START + c * DIV_PX;
+        var midX = (c === 5);
+        html += '<line x1="' + x + '" y1="' + Y_TOP + '" x2="' + x + '" y2="' + Y_BOTTOM +
+                '" stroke="' + (midX ? "#2c7a70" : "#11332f") +
+                '" stroke-width="' + (midX ? "1.5" : "1") +
+                (midX ? '" stroke-dasharray="4,4' : "") + '" />';
+      }
+      for (var r = 1; r < 8; r++) {
+        var y = Y_TOP + r * DIV_PX;
+        var midY = (r === 4);
+        html += '<line x1="' + X_START + '" y1="' + y + '" x2="' + X_END + '" y2="' + y +
+                '" stroke="' + (midY ? "#2c7a70" : "#11332f") +
+                '" stroke-width="' + (midY ? "1.5" : "1") +
+                (midY ? '" stroke-dasharray="4,4' : "") + '" />';
+      }
+      layer.innerHTML = html;
+    }
+
+    function ensureAudioContext() {
+      if (!audioCtx) {
+        var AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (AudioContextClass) {
+          audioCtx = new AudioContextClass();
+        }
+      }
+      if (audioCtx && audioCtx.state === "suspended") {
+        audioCtx.resume();
+      }
+    }
+
+    function updateGeneratorAudio() {
+      if (!state.soundOn || state.mode !== "generator") {
+        stopGeneratorAudio();
+        return;
+      }
+      ensureAudioContext();
+      if (!audioCtx) return;
+
+      if (!oscNode) {
+        oscNode = audioCtx.createOscillator();
+        gainNode = audioCtx.createGain();
+        oscNode.connect(gainNode);
+        gainNode.connect(audioCtx.destination);
+        oscNode.start();
+      }
+      oscNode.type = "sine";
+      oscNode.frequency.setValueAtTime(state.freq, audioCtx.currentTime);
+      var vol = (state.amp / 4.0) * 0.22;
+      gainNode.gain.setValueAtTime(vol, audioCtx.currentTime);
+    }
+
+    function stopGeneratorAudio() {
+      if (oscNode) {
+        try {
+          oscNode.stop();
+          oscNode.disconnect();
+        } catch (e) {}
+        oscNode = null;
+      }
+      if (gainNode) {
+        try {
+          gainNode.disconnect();
+        } catch (e) {}
+        gainNode = null;
+      }
+    }
+
+    function startMic() {
+      stopGeneratorAudio();
+      state.soundOn = false;
+      updateSoundBtnUI();
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        document.getElementById("micStatusText").innerHTML =
+          '<span style="color:#f87171;">このブラウザ環境ではマイク機能がサポートされていません（HTTPSまたはlocalhost環境が必要です）。</span>';
+        return;
+      }
+
+      ensureAudioContext();
+      navigator.mediaDevices.getUserMedia({ audio: true, video: false })
+        .then(function (stream) {
+          micStream = stream;
+          var source = audioCtx.createMediaStreamSource(stream);
+          analyserNode = audioCtx.createAnalyser();
+          analyserNode.fftSize = 2048;
+          micBuffer = new Float32Array(analyserNode.fftSize);
+          source.connect(analyserNode);
+
+          document.getElementById("micStatusText").innerHTML =
+            '<span style="color:#4ade80;">● マイク入力中：声や音を出してみてください。</span>';
+        })
+        .catch(function () {
+          document.getElementById("micStatusText").innerHTML =
+            '<span style="color:#f87171;">マイクの使用が許可されませんでした。</span>';
+          switchMode("generator");
+        });
+    }
+
+    function stopMic() {
+      if (micStream) {
+        var tracks = micStream.getTracks();
+        for (var i = 0; i < tracks.length; i++) {
+          tracks[i].stop();
+        }
+        micStream = null;
+      }
+      analyserNode = null;
+    }
+
+    function switchMode(newMode) {
+      state.mode = newMode;
+      var genBtn = document.getElementById("modeGenBtn");
+      var micBtn = document.getElementById("modeMicBtn");
+      var genBlock = document.getElementById("genControlBlock");
+
+      if (newMode === "mic") {
+        genBtn.classList.remove("active");
+        micBtn.classList.add("mic-on");
+        genBlock.style.opacity = "0.45";
+        genBlock.style.pointerEvents = "none";
+        startMic();
+      } else {
+        micBtn.classList.remove("mic-on");
+        genBtn.classList.add("active");
+        genBlock.style.opacity = "1";
+        genBlock.style.pointerEvents = "auto";
+        stopMic();
+        document.getElementById("micStatusText").textContent =
+          "※「マイク音声を拾う」を押すと、声や音叉などの音をリアルタイムで表示します。";
+      }
+    }
+
+    function updateSoundBtnUI() {
+      var btn = document.getElementById("soundToggleBtn");
+      if (state.soundOn) {
+        btn.classList.add("sound-on");
+        btn.textContent = "🔊 音を鳴らす: ON";
+      } else {
+        btn.classList.remove("sound-on");
+        btn.textContent = "🔇 音を鳴らす: OFF";
+      }
+    }
+
+    function toggleSound() {
+      state.soundOn = !state.soundOn;
+      updateSoundBtnUI();
+      updateGeneratorAudio();
+    }
+
+    function playNote(freqHz, label) {
+      state.freq = freqHz;
+      state.noteName = label;
+      document.getElementById("freqRange").value = Math.round(freqHz);
+      document.getElementById("freqVal").textContent = freqHz.toFixed(1) + " Hz (" + label + ")";
+
+      if (!state.soundOn) {
+        state.soundOn = true;
+        updateSoundBtnUI();
+      }
+      updateGeneratorAudio();
+    }
+
+    function onGenSlider() {
+      state.freq = parseFloat(document.getElementById("freqRange").value);
+      state.amp = parseFloat(document.getElementById("ampRange").value);
+      state.noteName = "";
+      document.getElementById("freqVal").textContent = state.freq.toFixed(0) + " Hz";
+      document.getElementById("ampVal").textContent = state.amp.toFixed(1) + " V";
+      updateGeneratorAudio();
+    }
+
+    function setVDiv(vd) {
+      state.vDiv = vd;
+      var vals = ["0.2", "0.5", "1.0", "2.0"];
+      for (var i = 0; i < vals.length; i++) {
+        var btn = document.getElementById("vd-" + vals[i]);
+        if (parseFloat(vals[i]) === vd) btn.classList.add("active");
+        else btn.classList.remove("active");
+      }
+      document.getElementById("vDivVal").textContent = vd.toFixed(1) + " V/DIV";
+    }
+
+    function setTDiv(td) {
+      state.tDiv = td;
+      var vals = ["0.5", "1.0", "2.0", "5.0"];
+      for (var i = 0; i < vals.length; i++) {
+        var btn = document.getElementById("td-" + vals[i]);
+        if (parseFloat(vals[i]) === td) btn.classList.add("active");
+        else btn.classList.remove("active");
+      }
+      document.getElementById("tDivVal").textContent = td.toFixed(1) + " ms/DIV";
+    }
+
+    function toggleHold() {
+      state.hold = !state.hold;
+      var btn = document.getElementById("holdBtn");
+      if (state.hold) {
+        btn.classList.add("hold-active");
+        btn.textContent = "▶ 観察再開 (RUN)";
+      } else {
+        btn.classList.remove("hold-active");
+        btn.textContent = "⏸ 波形を止めて観察 (HOLD)";
+      }
+    }
+
+    function sampleSine(tSec, freqHz, extraPhase) {
+      var p = (tSec * freqHz + extraPhase) % 1.0;
+      if (p < 0) p += 1.0;
+      return Math.sin(p * Math.PI * 2);
+    }
+
+    function voltageToY(volt) {
+      var pxPerVolt = DIV_PX / state.vDiv;
+      var y = Y_CENTER - volt * pxPerVolt;
+      if (y < Y_TOP) y = Y_TOP;
+      if (y > Y_BOTTOM) y = Y_BOTTOM;
+      return y;
+    }
+
+    function drawFrame() {
+      if (!state.hold) {
+        var totalSec = (state.tDiv * 10) / 1000.0;
+        var pts = [];
+
+        if (state.mode === "mic" && analyserNode && micBuffer) {
+          analyserNode.getFloatTimeDomainData(micBuffer);
+          var sampleRate = audioCtx ? audioCtx.sampleRate : 48000;
+          var neededSamples = Math.min(micBuffer.length - 1, Math.floor(totalSec * sampleRate));
+
+          var triggerIdx = 0;
+          var maxSearch = Math.max(0, micBuffer.length - neededSamples - 1);
+          for (var s = 1; s < maxSearch; s++) {
+            if (micBuffer[s - 1] < 0 && micBuffer[s] >= 0) {
+              triggerIdx = s;
+              break;
+            }
+          }
+
+          var drawSteps = 320;
+          for (var i = 0; i <= drawSteps; i++) {
+            var ratio = i / drawSteps;
+            var px = X_START + ratio * 700;
+            var idx = triggerIdx + Math.floor(ratio * neededSamples);
+            if (idx >= micBuffer.length) idx = micBuffer.length - 1;
+            var volt = micBuffer[idx] * 2.5;
+            var py = voltageToY(volt);
+            pts.push(px.toFixed(1) + "," + py.toFixed(1));
+          }
+          document.getElementById("waveLine").setAttribute("points", pts.join(" "));
+        } else {
+          state.phase += 0.015;
+          var steps = 350;
+          for (var j = 0; j <= steps; j++) {
+            var r = j / steps;
+            var x = X_START + r * 700;
+            var t = r * totalSec;
+            var v = state.amp * sampleSine(t, state.freq, state.phase);
+            var y = voltageToY(v);
+            pts.push(x.toFixed(1) + "," + y.toFixed(1));
+          }
+          document.getElementById("waveLine").setAttribute("points", pts.join(" "));
+        }
+      }
+
+      var modeLabel = state.mode === "mic" ? "🎤 MIC入力" : "正弦波発生器";
+      var freqLabel = state.mode === "mic" ? "LIVE AUDIO" : (state.freq.toFixed(0) + " Hz" + (state.noteName ? " [" + state.noteName + "]" : ""));
+      document.getElementById("statusBar").innerHTML =
+        "<span>MODE: " + modeLabel + "</span>" +
+        "<span>V: " + state.vDiv.toFixed(1) + " V/DIV</span>" +
+        "<span>T: " + state.tDiv.toFixed(1) + " ms/DIV</span>" +
+        "<span>" + freqLabel + "</span>" +
+        "<span>" + (state.hold ? "HOLD" : "RUN") + "</span>";
+
+      requestAnimationFrame(drawFrame);
+    }
+
+    initGrid();
+    drawFrame();
+  </script>
+</body>
+</html>
